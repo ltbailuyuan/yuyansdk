@@ -40,7 +40,7 @@ val ZipformerZhInt8Profile = AsrModelProfile(
     id = "zipformer-zh-int8",
     name = "中文 Zipformer int8",
     shortName = "中文 Zipformer",
-    description = "Zipformer 架构，适合实时语音识别，int8 量化",
+    description = "只认中文，不加标点，边说边出字，离线运行",
     language = "zh",
     size = "132.63MB",
     downloadUrl = "https://www.modelscope.cn/models/bikeand/asr/resolve/master/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2",
@@ -62,6 +62,6 @@ val DolphinBaseCtcInt8Profile = AsrModelProfile(
 object AsrModelRegistry {
     /** 首项为推荐模型 */
     val profiles: List<AsrModelProfile> =
-        listOf(XAsr480msZhEnPunctInt8Profile, DolphinBaseCtcInt8Profile, ZipformerZhInt8Profile)
+        listOf(XAsr480msZhEnPunctInt8Profile, ZipformerZhInt8Profile, DolphinBaseCtcInt8Profile)
     fun findById(id: String?): AsrModelProfile? = profiles.find { it.id == id }
 }

@@ -29,6 +29,16 @@ import com.yuyan.imemodule.ui.activity.LauncherActivity
 import com.yuyan.imemodule.ui.fragment.base.ManagedPreferenceFragment
 import com.yuyan.imemodule.utils.AppUtil
 import com.yuyan.imemodule.utils.addPreference
+import com.yuyan.imemodule.utils.addCategory
+import androidx.preference.PreferenceGroup
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.AbsoluteSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import com.yuyan.imemodule.utils.importErrorDialog
 import com.yuyan.imemodule.utils.queryFileName
 import com.yuyan.imemodule.utils.TimeUtils
@@ -45,6 +55,33 @@ private val switchKeyListener = ManagedPreference.OnChangeListener<Boolean> { _,
 }
 
 private const val GRAM_FILE = "huahua.gram"
+
+/** 花花：可下载的语法模型（导入后都存为 huahua.gram，文件名无所谓） */
+private class GramDownload(val title: String, val size: String, val desc: String, val url: String)
+
+private val GRAM_DOWNLOADS = listOf(
+    GramDownload("八股文（推荐）", "39MB", "Rime 官方语法模型，体积小，日常打字够用",
+        "https://raw.githubusercontent.com/lotem/rime-octagram-data/hans/zh-hans-t-essay-bgw.gram"),
+    GramDownload("万象 LTS", "373MB", "目前用的人最多、整句最准，体积大，务必连 Wi-Fi",
+        "https://github.com/amzxyz/RIME-LMDG/releases/download/LTS/wanxiang-lts-zh-hans.gram"),
+)
+
+/** 下载弹窗的一项：第一行粗体“序号. 名称 · 大小”，第二行灰色小字说明，上下留一点空 */
+private fun downloadItem(index: Int, title: String, size: String, desc: String): CharSequence {
+    val sb = SpannableStringBuilder()
+    fun gap() { val st = sb.length; sb.append("\n"); sb.setSpan(AbsoluteSizeSpan(6, true), st, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+    gap()
+    val t0 = sb.length
+    sb.append("$index. $title · $size")
+    sb.setSpan(StyleSpan(Typeface.BOLD), t0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    sb.append("\n")
+    val d0 = sb.length
+    sb.append(desc)
+    sb.setSpan(RelativeSizeSpan(0.85f), d0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    sb.setSpan(ForegroundColorSpan(Color.GRAY), d0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    gap()
+    return sb
+}
 
 class OtherSettingsFragment: ManagedPreferenceFragment(AppPrefs.getInstance().other){
 
@@ -169,38 +206,41 @@ class OtherSettingsFragment: ManagedPreferenceFragment(AppPrefs.getInstance().ot
             }
     }
 
+    private fun openDownload(url: String) {
+        val ctx = requireContext()
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            ctx.clipboardManager.setPrimaryClip(ClipData.newPlainText("url", url))
+            Toast.makeText(ctx, "没有找到浏览器，下载地址已复制", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun refreshScreen() {
         onCreatePreferences(null, null)  // 重建整页，刷新“已导入/未导入”状态
     }
 
     /** 花花：离线语音（导入多个模型、选当前用哪个、逐个删除、下载地址） */
-    private fun addVoicePreferences(screen: PreferenceScreen) {
+    private fun addVoicePreferences(screen: PreferenceGroup) {
         val ctx = requireContext()
         val models = VoiceModelManager.listModels()
         val active = VoiceModelManager.activeModel()
         val summary = if (models.isNotEmpty()) "可以导入多个模型并都保留，在下面点选当前用哪个（重复导入同一个会覆盖它）"
-            else "未导入。先用“下载语音模型”下载 .tar.bz2 压缩包，再在这里选它（不用解压）"
-        screen.addPreference("导入语音模型", summary) {
-            voiceLauncher.launch("*/*")
-        }
-        screen.addPreference("下载语音模型", "用浏览器下载（建议连 Wi-Fi）。推荐第一个：中英文、自动加标点；说陕西话等方言选 Dolphin") {
+            else "未导入。下载好后在这里选那个压缩包（不用解压）"
+        screen.addPreference("① 下载语音模型", "用浏览器下载 .tar.bz2 压缩包（建议连 Wi-Fi），推荐第一个") {
             val profiles = AsrModelRegistry.profiles
             val items = profiles.mapIndexed { i, p ->
-                (if (i == 0) "【推荐】" else "") + (p.listLabel ?: (p.name + "（" + p.size + "）")) + "\n" + p.description
+                val mb = p.size.removeSuffix("MB").toDoubleOrNull()?.let { "%.0fMB".format(it) } ?: p.size
+                downloadItem(i + 1, p.shortName + if (i == 0) "（推荐）" else "", mb, p.description)
             }.toTypedArray()
             AlertDialog.Builder(ctx)
                 .setTitle("选择要下载的语音模型")
-                .setItems(items) { _, which ->
-                    val p = profiles[which]
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(p.downloadUrl)))
-                    } catch (e: Exception) {
-                        ctx.clipboardManager.setPrimaryClip(ClipData.newPlainText("url", p.downloadUrl))
-                        Toast.makeText(ctx, "没有找到浏览器，下载地址已复制", Toast.LENGTH_LONG).show()
-                    }
-                }
+                .setItems(items) { _, which -> openDownload(profiles[which].downloadUrl) }
                 .setNegativeButton(android.R.string.cancel, null)
                 .show()
+        }
+        screen.addPreference("② 导入语音模型", summary) {
+            voiceLauncher.launch("*/*")
         }
         // 已导入的模型：单选（◉ 当前使用），点开可切换或删除
         for (m in models) {
@@ -242,45 +282,66 @@ class OtherSettingsFragment: ManagedPreferenceFragment(AppPrefs.getInstance().ot
 
     override fun onPreferenceUiCreated(screen: PreferenceScreen) {
         val ctx = requireContext()
-        screen.addPreference(R.string.export_user_data) {
-            lifecycleScope.launch {
-                exportTimestamp = System.currentTimeMillis()
-                exportLauncher.launch("yuyanIme_${TimeUtils.iso8601UTCDateTime(exportTimestamp)}.zip")
+        // 原有的开关（隐藏应用图标等）挪到最后一组
+        val managed = (0 until screen.preferenceCount).map { screen.getPreference(it) }
+        managed.forEach { screen.removePreference(it) }
+
+        screen.addCategory("语法模型") {
+            addPreference("① 下载语法模型", "用浏览器下载 .gram 文件，八股文小而够用，万象最准但很大") {
+                val items = GRAM_DOWNLOADS.mapIndexed { i, g -> downloadItem(i + 1, g.title, g.size, g.desc) }.toTypedArray()
+                AlertDialog.Builder(ctx)
+                    .setTitle("选择要下载的语法模型")
+                    .setItems(items) { _, which -> openDownload(GRAM_DOWNLOADS[which].url) }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+            val gramFile = java.io.File(CustomConstant.RIME_DICT_PATH, GRAM_FILE)
+            val gramSummary = if (gramFile.exists()) "已导入（%.1f MB），整句候选更准。再导入一个会替换它".format(gramFile.length() / 1048576.0)
+                else "未导入。下载好后在这里选那个 .gram 文件，拼音候选和整句排序更聪明"
+            addPreference("② 导入语法模型", gramSummary) {
+                gramLauncher.launch("*/*")
+            }
+            if (gramFile.exists()) {
+                addPreference("删除语法模型", "释放空间，恢复为普通词频排序") {
+                    AlertDialog.Builder(ctx)
+                        .setTitle("删除语法模型")
+                        .setMessage("确定删除语法模型吗？")
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            gramFile.delete()
+                            EngineLoader.reloadAsync {
+                                Toast.makeText(ctx.applicationContext, "语法模型已删除", Toast.LENGTH_SHORT).show()
+                                if (isAdded) refreshScreen()
+                            }
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
             }
         }
-        screen.addPreference(R.string.import_user_data) {
-            AlertDialog.Builder(ctx)
-                .setIconAttribute(android.R.attr.alertDialogIcon)
-                .setTitle(R.string.import_user_data)
-                .setMessage(R.string.confirm_import_user_data)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    importLauncher.launch("application/zip")
+
+        screen.addCategory("语音模型") {
+            addVoicePreferences(this)
+        }
+
+        screen.addCategory("用户数据与其他") {
+            addPreference(R.string.export_user_data) {
+                lifecycleScope.launch {
+                    exportTimestamp = System.currentTimeMillis()
+                    exportLauncher.launch("yuyanIme_${TimeUtils.iso8601UTCDateTime(exportTimestamp)}.zip")
                 }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-        val gramFile = java.io.File(CustomConstant.RIME_DICT_PATH, GRAM_FILE)
-        val gramSummary = if (gramFile.exists()) "已导入（%.1f MB），整句候选更准".format(gramFile.length() / 1048576.0)
-            else "未导入。导入 .gram 文件后，拼音候选和整句排序更聪明"
-        screen.addPreference("导入语法模型", gramSummary) {
-            gramLauncher.launch("*/*")
-        }
-        if (gramFile.exists()) {
-            screen.addPreference("删除语法模型", "释放空间，恢复为普通词频排序") {
+            }
+            addPreference(R.string.import_user_data) {
                 AlertDialog.Builder(ctx)
-                    .setTitle("删除语法模型")
-                    .setMessage("确定删除语法模型吗？")
+                    .setIconAttribute(android.R.attr.alertDialogIcon)
+                    .setTitle(R.string.import_user_data)
+                    .setMessage(R.string.confirm_import_user_data)
                     .setPositiveButton(android.R.string.ok) { _, _ ->
-                        gramFile.delete()
-                        EngineLoader.reloadAsync {
-                            Toast.makeText(ctx.applicationContext, "语法模型已删除", Toast.LENGTH_SHORT).show()
-                            if (isAdded) refreshScreen()
-                        }
+                        importLauncher.launch("application/zip")
                     }
                     .setNegativeButton(android.R.string.cancel, null)
                     .show()
             }
+            managed.forEach { it.order = androidx.preference.Preference.DEFAULT_ORDER; addPreference(it) }
         }
-        addVoicePreferences(screen)
     }
 }
