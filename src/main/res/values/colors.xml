@@ -8,4 +8,5 @@
     <color name="x_recycler_color_loading_color1">#55777777</color>
     <color name="x_recycler_color_loading_color2">#B1777777</color>
     <color name="x_recycler_color_loading_color3">#FF777777</color>
+    <color name="setup_tip_blue">#5B9CF2</color>
 </resources>

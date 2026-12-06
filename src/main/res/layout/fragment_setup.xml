@@ -70,7 +70,7 @@
         android:gravity="center"
         android:lineSpacingMultiplier="1.2"
         android:text="@string/setup_enable_tip"
-        android:textColor="?android:attr/textColorSecondary"
+        android:textColor="@color/setup_tip_blue"
         android:textSize="13sp"
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
