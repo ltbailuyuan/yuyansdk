@@ -61,4 +61,17 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@id/done_icon"
         app:layout_constraintTop_toTopOf="@id/done_icon" />
+    <Button
+        android:id="@+id/settings_link"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="?android:attr/selectableItemBackground"
+        android:text="@string/setup_open_ime_settings"
+        android:textColor="?android:attr/colorAccent"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/action_button" />
+
 </androidx.constraintlayout.widget.ConstraintLayout>

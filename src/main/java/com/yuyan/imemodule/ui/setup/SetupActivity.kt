@@ -13,6 +13,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.yuyan.imemodule.utils.CrashHandler
 import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -49,6 +51,15 @@ class SetupActivity : FragmentActivity() {
             windowInsets
         }
         setContentView(binding.root)
+        // 花花：右上角「跳过」，选择框出问题时也能进设置页（看崩溃日志、改设置）
+        binding.skipButton.apply {
+            text = getString(R.string.setup_skip)
+            setOnClickListener {
+                AppPrefs.getInstance().internal.setupSkipped.setValue(true)
+                startActivity<SettingsActivity>()
+                finish()
+            }
+        }
         prevButton = binding.prevButton.apply {
             text = getString(R.string.prev)
             setOnClickListener { viewPager.currentItem -= 1 }
@@ -98,6 +109,7 @@ class SetupActivity : FragmentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!::viewPager.isInitialized) return
         if(InputMethodUtil.isSelected()){
             finish()
         } else if(InputMethodUtil.isEnabled()){
@@ -106,7 +118,7 @@ class SetupActivity : FragmentActivity() {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) runCatching {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 getText(R.string.setup_channel),
@@ -117,7 +129,8 @@ class SetupActivity : FragmentActivity() {
     }
 
     override fun onPause() {
-        if (SetupPage.hasUndonePage())
+        // 花花：提醒通知出任何问题都不能让引导页崩掉；没通知权限就不发
+        if (SetupPage.hasUndonePage() && NotificationManagerCompat.from(this).areNotificationsEnabled()) runCatching {
             NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_sdk_launcher_transparent)
                 .setContentTitle(getText(R.string.app_name))
@@ -134,11 +147,12 @@ class SetupActivity : FragmentActivity() {
                 .setAutoCancel(true)
                 .build()
                 .let { notificationManager.notify(NOTIFY_ID, it) }
+        }.onFailure { CrashHandler.logNonFatal("setup notify", it) }
         super.onPause()
     }
 
     override fun onResume() {
-        notificationManager.cancel(NOTIFY_ID)
+        runCatching { notificationManager.cancel(NOTIFY_ID) }
         super.onResume()
     }
 
@@ -154,6 +168,8 @@ class SetupActivity : FragmentActivity() {
     companion object {
         private const val CHANNEL_ID = "setup"
         private const val NOTIFY_ID = 233
-        fun shouldShowUp() = SetupPage.hasUndonePage()
+        /** 花花：用户点过「跳过」就不再自动弹引导（设置里「启用输入法」入口仍在） */
+        fun shouldShowUp() = SetupPage.hasUndonePage() &&
+                !AppPrefs.getInstance().internal.setupSkipped.getValue()
     }
 }

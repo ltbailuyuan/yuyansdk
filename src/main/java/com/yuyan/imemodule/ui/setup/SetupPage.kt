@@ -25,7 +25,7 @@ enum class SetupPage {
 
     fun getButtonAction(context: Context) = when (this) {
         Enable -> InputMethodUtil.startSettingsActivity(context)
-        Select -> InputMethodUtil.showPicker()
+        Select -> InputMethodUtil.showPicker(context)
     }
 
     fun isDone() = when (this) {

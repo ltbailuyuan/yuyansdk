@@ -10,6 +10,7 @@ import androidx.fragment.app.activityViewModels
 import com.yuyan.imemodule.databinding.FragmentSetupBinding
 import com.yuyan.imemodule.ui.setup.SetupPage.Companion.isLastPage
 import com.yuyan.imemodule.utils.serializable
+import com.yuyan.imemodule.utils.InputMethodUtil
 
 class SetupFragment : Fragment() {
 
@@ -30,6 +31,10 @@ class SetupFragment : Fragment() {
                 actionButton.text = page.getButtonText(requireContext())
                 actionButton.setOnClickListener { page.getButtonAction(requireContext()) }
                 doneText.visibility = if (value) View.VISIBLE else View.GONE
+                // 花花：选择框里找不到花花时，直接去系统输入法设置
+                settingsLink.visibility =
+                    if (!value && page == SetupPage.Select) View.VISIBLE else View.GONE
+                settingsLink.setOnClickListener { InputMethodUtil.startSettingsActivity(requireContext()) }
             }
             field = value
         }

@@ -33,7 +33,7 @@ class ImeSettingsFragment : PreferenceFragmentCompat() {
             addCategory(R.string.input_methods) {
                 isIconSpaceReserved = false
 
-                if (SetupActivity.shouldShowUp()) {
+                if (com.yuyan.imemodule.ui.setup.SetupPage.hasUndonePage()) {
                     addDestinationPreference(
                         R.string.enable_ime,
                         R.drawable.ic_menu_language,
