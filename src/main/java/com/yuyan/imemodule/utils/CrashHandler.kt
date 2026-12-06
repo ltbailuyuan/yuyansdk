@@ -1,9 +1,6 @@
 package com.yuyan.imemodule.utils
 
-import android.content.ContentValues
 import android.content.Context
-import android.os.Environment
-import android.provider.MediaStore
 import android.os.Build
 import java.io.*
 import java.lang.Exception
@@ -26,7 +23,7 @@ class CrashHandler private constructor() : Thread.UncaughtExceptionHandler {
             CrashHandler()
         }
 
-        /** 花花：没崩但出错的地方也记一笔（比如引导页打不开选择框），同样存到下载文件夹 */
+        /** 花花：没崩但出错的地方也记一笔（比如引导页打不开选择框），写进原来的崩溃日志文件夹，关于页「导出崩溃日志」一并导出 */
         fun logNonFatal(tag: String, ex: Throwable) {
             runCatching {
                 instance.collectDeviceInfo(instance.mContext)
@@ -62,22 +59,6 @@ class CrashHandler private constructor() : Thread.UncaughtExceptionHandler {
         collectDeviceInfo(mContext)
         saveCrashInfoToFile(ex)
         return true
-    }
-
-    private fun saveToDownloads(ctx: Context, fileName: String, text: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/花花输入法")
-            }
-            val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
-            ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
-        } else {
-            // 安卓9及以下：存到 Android/data/包名/files/crash_logs，不用申请权限
-            val dir = File(ctx.getExternalFilesDir(null), "crash_logs").apply { mkdirs() }
-            File(dir, fileName).writeText(text)
-        }
     }
 
     private fun collectDeviceInfo(ctx: Context?) {
@@ -134,8 +115,6 @@ class CrashHandler private constructor() : Thread.UncaughtExceptionHandler {
             val fos = FileOutputStream(outputFile)
             fos.write(sb.toString().toByteArray())
             fos.close()
-            // 花花：再存一份到「下载/花花输入法」，进不了设置页也能用文件管理看到
-            mContext?.let { ctx -> runCatching { saveToDownloads(ctx, fileName, sb.toString()) } }
 
             outputFile.absolutePath // 返回保存的文件路径
         } catch (e: Exception) {

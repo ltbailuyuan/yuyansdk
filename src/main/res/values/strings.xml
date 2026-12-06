@@ -116,7 +116,7 @@
     <string name="prev">上一步</string>
     <string name="done">完成</string>
     <string name="setup_skip">跳过</string>
-    <string name="setup_open_ime_settings">列表里没有花花？去系统设置</string>
+    <string name="setup_enable_tip">点上面的按钮会打开系统设置。\n如果没直接看到花花，请进入：设置 → 语言与输入法 → 输入法管理，\n在「其他输入法」里找到花花输入法，点「未启用」打开。\n弹出「风险提示」是系统对所有第三方输入法的通用提醒，点「确定」即可。</string>
     <string name="setup_picker_failed">打不开选择框，已转到系统输入法设置</string>
     <string name="setup_keyboard">请完成键盘设置</string>
     <string name="setup_channel">设置向导</string>
