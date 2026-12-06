@@ -66,13 +66,18 @@ object HWEngine {
 
     /**
      * 花花：后台提前加载手写引擎，第一次手写不用等。
-     * 只在数据有完成标记、且上次初始化没崩过（没有守卫文件）时才做；
+     * 只在用过手写、数据有完成标记、且上次初始化没崩过（没有守卫文件）时才做；
      * 万一还是崩了，守卫文件会留下，下次启动就不再提前加载，回到首次手写时才加载。
      */
     fun prewarm() {
-        if (HandWriting.initialized || !dataReady() || guard.exists()) return
+        // 花花：只给用过手写的人预加载，不用手写的人不白占内存和电
+        if (HandWriting.initialized || !usedMarker.exists() || !dataReady() || guard.exists()) return
         runCatching { synchronized(this) { tryInit() } }
     }
+
+    /** 花花：用过手写的标记，有它才在启动时预加载 */
+    private val usedMarker get() = java.io.File(Launcher.instance.context.filesDir, "hw_used")
+    private var usedMarked = false
 
     /** 花花：手写诊断写进崩溃日志目录，导出崩溃日志时一起带出 */
     private fun writeDiag(stage: String, detail: String) {
@@ -116,6 +121,7 @@ object HWEngine {
             writeDiag("init_failed", "ensureInit=false")
             return
         }
+        if (!usedMarked) { usedMarked = true; runCatching { usedMarker.createNewFile() } }
         val intArray = strokes.toMutableList().filterNotNull().map { it.toInt() }.toIntArray()
         var candidates = recognize(intArray)
         if (candidates == null && !recopied) {   // 引擎起来了但识别返回空：重解压一次再试
