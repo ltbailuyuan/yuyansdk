@@ -42,13 +42,12 @@ class Launcher {
             if (dataDictVersion < CustomConstant.CURRENT_RIME_DICT_DATA_VERSIOM) {
                 //rime词库
                 copyFileOrDir(context, "rime", "", CustomConstant.RIME_DICT_PATH, true)
-                copyFileOrDir(context, "hw", "", CustomConstant.HW_DICT_PATH, true)
+                runCatching { com.yuyan.inputmethod.HwData.ensure(context, force = true) }
                 AppPrefs.getInstance().internal.dataDictVersion.setValue(CustomConstant.CURRENT_RIME_DICT_DATA_VERSIOM)
             }
             // 花花：手写数据缺失就补复制（导入别的手机的用户数据会带过来版本号，导致没复制过）
-            if (!com.yuyan.inputmethod.HWEngine.dataReady()) {
-                runCatching { copyFileOrDir(context, "hw", "", CustomConstant.HW_DICT_PATH, true) }
-            }
+            // 花花：只查文件、不加载手写引擎；没有完成标记（含复制到一半被打断）就整目录重来
+            runCatching { com.yuyan.inputmethod.HwData.ensure(context) }
             // 花花：删除已去除的笔画、乱序17词库，释放空间
             listOf("stroke.prism.bin", "stroke.table.bin", "stroke.reverse.bin", "double_pinyin_ls17.prism.bin").forEach {
                 runCatching { java.io.File(CustomConstant.RIME_DICT_PATH, "build/$it").delete() }
@@ -60,6 +59,8 @@ class Launcher {
             if (isFollowSystemDayNight) {
                 AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
             }
+            // 花花：数据完整且上次没崩，才在后台提前加载手写引擎，第一次手写不用等
+            runCatching { com.yuyan.inputmethod.HWEngine.prewarm() }
         }
     }
 

@@ -13,40 +13,65 @@ import com.yuyan.inputmethod.core.HandWriting
 object HWEngine {
     private var mHanyuPinyinOutputFormat: HanyuPinyinOutputFormat
 
-    /** 手写数据是否已在手机上（导入用户数据后可能没复制过） */
-    fun dataReady(): Boolean = java.io.File(
-        com.yuyan.imemodule.application.CustomConstant.HW_DICT_PATH,
-        "files/sogouhw/Chinese/model/Chinese_weights.data").exists()
+    /** 手写数据是否完整（只看文件，不加载引擎） */
+    fun dataReady(): Boolean = HwData.dataReady()
 
     private var recopied = false   // 本次运行是否已强制重解压过
     private var diagOkWritten = false
     private var diagFailCount = 0
 
-    /** 花花：强制覆盖重解压手写数据（导入别的手机数据可能带来不完整的文件夹） */
+    /**
+     * 花花：原生引擎初始化守卫。原生层 abort 时 Java 抓不到，进程直接没了。
+     * 初始化前写守卫文件、成功后删掉；下次启动发现守卫还在，说明上次死在初始化里：
+     * 第一次就删数据重解压再试，第二次还死就本机停用手写，保证输入法能打开。
+     */
+    private val guard get() = java.io.File(Launcher.instance.context.filesDir, "hw_init_guard")
+
+    fun disabled(): Boolean = runCatching { guard.readText().trim().toInt() >= 2 }.getOrDefault(false)
+
+    /** 花花：强制删掉重解压手写数据 */
     private fun recopyData() {
         recopied = true
-        runCatching {
-            com.yuyan.imemodule.utils.AssetUtils.copyFileOrDir(Launcher.instance.context, "hw", "",
-                com.yuyan.imemodule.application.CustomConstant.HW_DICT_PATH, true)
-        }
         HandWriting.resetInit()
+        runCatching { HwData.ensure(Launcher.instance.context, force = true) }
     }
 
     private fun tryInit(): Boolean {
         if (HandWriting.initialized) return true
+        val crashed = runCatching { if (guard.exists()) guard.readText().trim().toInt() else 0 }.getOrDefault(1)
+        if (crashed >= 2) {
+            writeDiag("disabled", "native init crashed twice, handwriting disabled on this device")
+            return false
+        }
+        if (crashed == 1 && !recopied) recopyData()
+        if (!dataReady()) runCatching { HwData.ensure(Launcher.instance.context) }
         if (!dataReady()) return false
-        if (!HandWriting.init(Launcher.instance.context)) return false
-        HandWriting.setProperties()
-        HandWriting.selectInputMode(5)
-        return true
+        runCatching { guard.writeText((crashed + 1).toString()) }
+        val ok = runCatching {
+            if (!HandWriting.init(Launcher.instance.context)) false
+            else { HandWriting.setProperties(); HandWriting.selectInputMode(5); true }
+        }.getOrDefault(false)
+        if (ok) runCatching { guard.delete() }
+        else runCatching { guard.writeText(crashed.toString()) }  // 正常失败（没崩）不计数
+        return ok
     }
 
     /** 花花：引擎没起来时再试；数据在却起不来就重解压一次再试 */
     @Synchronized
     private fun ensureInit(): Boolean {
         if (tryInit()) return true
-        if (!recopied) { recopyData(); return tryInit() }
+        if (!recopied && !disabled()) { recopyData(); return tryInit() }
         return false
+    }
+
+    /**
+     * 花花：后台提前加载手写引擎，第一次手写不用等。
+     * 只在数据有完成标记、且上次初始化没崩过（没有守卫文件）时才做；
+     * 万一还是崩了，守卫文件会留下，下次启动就不再提前加载，回到首次手写时才加载。
+     */
+    fun prewarm() {
+        if (HandWriting.initialized || !dataReady() || guard.exists()) return
+        runCatching { synchronized(this) { tryInit() } }
     }
 
     /** 花花：手写诊断写进崩溃日志目录，导出崩溃日志时一起带出 */
@@ -70,7 +95,7 @@ object HWEngine {
     }
 
     init {
-        ensureInit()
+        // 花花：不在这里初始化原生引擎，第一次手写时才初始化（App 启动不再碰手写库）
         mHanyuPinyinOutputFormat = HanyuPinyinOutputFormat()
         mHanyuPinyinOutputFormat.caseType = HanyuPinyinCaseType.LOWERCASE
         mHanyuPinyinOutputFormat.toneType = HanyuPinyinToneType.WITH_TONE_MARK
@@ -87,7 +112,7 @@ object HWEngine {
     }
 
     fun recognitionData(strokes: MutableList<Short?>, recogResult: IHandWritingCallBack){
-        if (!ensureInit()) {   // 花花：手写数据没就绪就不识别，不闪退
+        if (!ensureInit()) {   // 花花：手写数据没就绪/本机已停用就不识别，不闪退
             writeDiag("init_failed", "ensureInit=false")
             return
         }
