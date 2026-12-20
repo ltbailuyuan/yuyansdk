@@ -153,9 +153,21 @@ class OtherSettingsFragment: ManagedPreferenceFragment(AppPrefs.getInstance().ot
                             cr.openInputStream(uri)!!.use { input ->
                                 tmp.outputStream().use { input.copyTo(it) }
                             }
+                            // 花花：先查完整性，坏文件/下载一半的文件不替换现有模型
+                            val problem = com.yuyan.imemodule.service.RimeHealth.gramProblem(tmp)
+                            if (problem != null) {
+                                tmp.delete()
+                                withContext(Dispatchers.Main) {
+                                    AlertDialog.Builder(ctx).setTitle("语法模型不能用")
+                                        .setMessage("$problem。\n可能没下载完，请重新下载后再导入。")
+                                        .setPositiveButton(android.R.string.ok, null).show()
+                                }
+                                return@withContext
+                            }
                             if (!tmp.renameTo(target)) {
                                 tmp.copyTo(target, overwrite = true); tmp.delete()
                             }
+                            com.yuyan.imemodule.service.RimeHealth.onGramImported()
                             withContext(Dispatchers.Main) {
                                 Toast.makeText(ctx, "语法模型已导入，正在加载…", Toast.LENGTH_SHORT).show()
                                 EngineLoader.reloadAsync {
@@ -296,18 +308,38 @@ class OtherSettingsFragment: ManagedPreferenceFragment(AppPrefs.getInstance().ot
                     .show()
             }
             val gramFile = java.io.File(CustomConstant.RIME_DICT_PATH, GRAM_FILE)
+            val autoOff = com.yuyan.imemodule.service.RimeHealth.disabledReason()
             val gramSummary = if (gramFile.exists()) "已导入（%.1f MB），整句候选更准。再导入一个会替换它".format(gramFile.length() / 1048576.0)
+                else if (autoOff != null) "已自动关闭：语法模型$autoOff。现在用内置词库，中文照常打；重新导入即可恢复"
                 else "未导入。下载好后在这里选那个 .gram 文件，拼音候选和整句排序更聪明"
             addPreference("② 导入语法模型", gramSummary) {
                 gramLauncher.launch("*/*")
             }
-            if (gramFile.exists()) {
+            val offFile = com.yuyan.imemodule.service.RimeHealth.gramOffFile
+            if (!gramFile.exists() && offFile.exists()) {
+                addPreference("重新启用语法模型", "文件还在（%.1f MB），被自动停用了。启用后若还打不出中文会再次自动停用".format(offFile.length() / 1048576.0)) {
+                    lifecycleScope.launch {
+                        val err = withContext(Dispatchers.IO) { com.yuyan.imemodule.service.RimeHealth.reEnableGram() }
+                        if (err != null) {
+                            Toast.makeText(ctx, "无法启用：$err，请重新导入", Toast.LENGTH_LONG).show()
+                            if (isAdded) refreshScreen()
+                        } else {
+                            Toast.makeText(ctx, "正在加载语法模型…", Toast.LENGTH_SHORT).show()
+                            EngineLoader.reloadAsync {
+                                if (isAdded) refreshScreen()
+                            }
+                        }
+                    }
+                }
+            }
+            if (gramFile.exists() || offFile.exists()) {
                 addPreference("删除语法模型", "释放空间，恢复为普通词频排序") {
                     AlertDialog.Builder(ctx)
                         .setTitle("删除语法模型")
                         .setMessage("确定删除语法模型吗？")
                         .setPositiveButton(android.R.string.ok) { _, _ ->
                             gramFile.delete()
+                            com.yuyan.imemodule.service.RimeHealth.onGramRemovedByUser()
                             EngineLoader.reloadAsync {
                                 Toast.makeText(ctx.applicationContext, "语法模型已删除", Toast.LENGTH_SHORT).show()
                                 if (isAdded) refreshScreen()

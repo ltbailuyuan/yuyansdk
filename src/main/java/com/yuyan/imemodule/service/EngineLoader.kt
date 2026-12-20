@@ -79,21 +79,30 @@ object EngineLoader {
     fun loadInBackground() = synchronized(loadLock) { loadInBackgroundLocked() }
 
     private fun loadInBackgroundLocked() {
-        try {
-            RimeEngine.destroy()
+        // 花花：语法模型丢了/坏了自动停用、内置词库缺了自动补；加载后试打一下，出不来汉字逐级退回，最多再来两次
+        var attempt = 0
+        while (true) {
+            RimeHealth.beforeLoad()
             var applied = currentSchemaGuess()
-            RimeEngine.selectSchema(applied)
-            applyOptions()
-            // 加载期间又切了方案：后台先切好，主线程就不用再等
-            val p = pendingSchema
-            if (p != null && p != applied) {
-                RimeEngine.selectSchema(p); applyOptions(); applied = p
+            try {
+                RimeEngine.destroy()
+                RimeEngine.selectSchema(applied)
+                applyOptions()
+                // 加载期间又切了方案：后台先切好，主线程就不用再等
+                val p = pendingSchema
+                if (p != null && p != applied) {
+                    RimeEngine.selectSchema(p); applyOptions(); applied = p
+                }
+            } catch (t: Throwable) {
+                android.util.Log.e("Huahua", "engine load failed", t)
             }
-        } catch (t: Throwable) {
-            android.util.Log.e("Huahua", "engine load failed", t)
+            attempt++
+            val retry = runCatching { RimeHealth.afterLoad(applied, attempt) }.getOrDefault(false)
+            if (!retry || attempt >= 3) break
         }
         main.post { onLoadedMainThread() }
         warmFileCache()
+        RimeHealth.rememberAssetSizesIfNeeded()
     }
 
     private fun onLoadedMainThread() {
@@ -117,6 +126,8 @@ object EngineLoader {
     }
 
     @Volatile private var lastWarm = 0L
+    /** 花花：本进程因文件丢失触发的自动重载次数（修不好时不反复重载） */
+    @Volatile private var healthReloads = 0
     private val warmRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
@@ -135,7 +146,13 @@ object EngineLoader {
         Thread({
             try {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-                touchHotFiles()
+                // 花花：运行中被清理软件删了模型/词库，就在后台重载一次（重载时自动停用模型、补回内置词库并提示）
+                if (healthReloads < 2 && runCatching { RimeHealth.needsReload(currentSchemaGuess()) }.getOrDefault(false)) {
+                    healthReloads++
+                    reloadAsync()
+                } else {
+                    touchHotFiles()
+                }
             } finally { warmRunning.set(false) }
         }, "huahua-rewarm").start()
     }
